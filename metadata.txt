@@ -8,7 +8,8 @@
 
 [general]
 name=Flow Trace
-qgisMinimumVersion=3.4
+qgisMinimumVersion=4.0
+qgisMaximumVersion=4.99
 description=Select line segments upstream of a selected line segment
 version=1.1
 author=Ed B

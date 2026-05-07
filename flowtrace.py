@@ -21,16 +21,15 @@
  *                                                                         *
  ***************************************************************************/
 """
-from PyQt5.QtCore import QSettings, QTranslator, qVersion, QCoreApplication
-from PyQt5.QtGui import QIcon
-# from PyQt5.QtWidgets import QAction
-from PyQt5.QtWidgets import QAction
+from qgis.PyQt.QtCore import QSettings, QTranslator, qVersion, QCoreApplication
+from qgis.PyQt.QtGui import QIcon
+from qgis.PyQt.QtWidgets import QAction
 
 # Initialize Qt resources from file resources.py
 from .resources import *
 # Import the code for the dialog
 from .flowtrace_dialog import flowTraceDialog
-from qgis.core import QgsRectangle, QgsDistanceArea, QgsUnitTypes, QgsProject, QgsSpatialIndex
+from qgis.core import QgsRectangle, QgsDistanceArea, QgsUnitTypes, QgsProject, QgsSpatialIndex, QgsWkbTypes, QgsMapLayer, Qgis
 
 import os
 import math
@@ -149,14 +148,15 @@ class flowTrace:
         if whats_this is not None:
             action.setWhatsThis(whats_this)
 
-        if add_to_toolbar:
+        if add_to_toolbar and hasattr(self.iface, 'addToolBarIcon'):
             # Adds plugin icon to Plugins toolbar
             self.iface.addToolBarIcon(action)
 
         if add_to_menu:
-            self.iface.addPluginToVectorMenu(
-                self.menu,
-                action)
+            if hasattr(self.iface, 'addPluginToMenu'):
+                self.iface.addPluginToMenu(self.menu, action)
+            elif hasattr(self.iface, 'addPluginToVectorMenu'):
+                self.iface.addPluginToVectorMenu(self.menu, action)
 
         self.actions.append(action)
 
@@ -179,23 +179,28 @@ class flowTrace:
     def unload(self):
         """Removes the plugin menu item and icon from QGIS GUI."""
         for action in self.actions:
-            self.iface.removePluginVectorMenu(
-                self.tr(u'&Flow Trace'),
-                action)
-            self.iface.removeToolBarIcon(action)
+            if hasattr(self.iface, 'removePluginMenu'):
+                self.iface.removePluginMenu(
+                    self.tr(u'&Flow Trace'),
+                    action)
+            elif hasattr(self.iface, 'removePluginVectorMenu'):
+                self.iface.removePluginVectorMenu(
+                    self.tr(u'&Flow Trace'),
+                    action)
+
+            if hasattr(self.iface, 'removeToolBarIcon'):
+                self.iface.removeToolBarIcon(action)
 
     # get geometry from different geometry types
     def get_geometry(self, fg):
-        # test for MultiLineString, MultiLineStringZ, MultiLineStringM, MultiLineStringZM, MultiLineString25D
-        if fg.wkbType() in [5, 1005, 2005, 3005, -2147483643]:
-            nodes = fg.asMultiPolyline()[0]
-            return nodes
-                        
-        # test for LineString, LineStringZ, LineStringM, LineStringZM, LineString25D
-        if fg.wkbType() in [2, 1002, 2002, 3002, -2147483646]:
-            nodes = fg.asPolyline()
-            return nodes
-        
+        wkb_type = fg.wkbType()
+        if QgsWkbTypes.geometryType(wkb_type) != QgsWkbTypes.LineGeometry:
+            return []
+
+        if QgsWkbTypes.isMultiType(wkb_type):
+            return fg.asMultiPolyline()[0]
+
+        return fg.asPolyline()
     
     def run(self):
         """Run method that performs all the real work"""
@@ -211,7 +216,7 @@ class flowTrace:
 
         # make sure that the selected layer is a QgsVectorLayer of
         # QgsWkbTypes.GeometryType.LineGeometry type before opening the dialog
-        if clayer is None or clayer.type() != 0 or clayer.geometryType() != 1:
+        if clayer is None or clayer.type() != QgsMapLayer.VectorLayer or clayer.geometryType() != QgsWkbTypes.LineGeometry:
             return
 
         # set layer name in dialog
@@ -222,7 +227,7 @@ class flowTrace:
         # show the dialog
         self.dlg.show()
         # Run the dialog event loop
-        result = self.dlg.exec_()
+        result = self.dlg.exec()
         # get direct from dialog
         direction = self.dlg.downstream_radio_button.isChecked()
         
@@ -302,4 +307,4 @@ class flowTrace:
                               .format(len(final_set),
                                       round(total_length,2),
                                       QgsUnitTypes.toString(distance.lengthUnits())))
-            self.iface.messageBar().pushMessage("Flow Trace Completed", message, 0, 10)
+            self.iface.messageBar().pushMessage("Flow Trace Completed", message, Qgis.Info, 10)
